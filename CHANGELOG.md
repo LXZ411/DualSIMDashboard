@@ -38,4 +38,5 @@
 - 中国电信话费余额字段待补充
 - 可撑天数估算依赖刷新频次，样本少于 2 条或跨度不足 6 小时时显示「—（数据不足）」
 
+[v2.5.0]: https://github.com/LXZ411/DualSIMDashboard/releases/tag/v2.5.0
 [v2.4.0]: https://github.com/LXZ411/DualSIMDashboard/releases/tag/v2.4.0
