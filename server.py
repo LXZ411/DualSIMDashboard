@@ -28,7 +28,10 @@ from providers import get_provider, list_providers, provider_ids
 from diagnostics import (
     APP_VERSION, BUNDLE_DIR, DIAG_DIR, export_bundle, collect_env_info,
 )
-from history import get_card_trend, init_db as history_init_db, DB_PATH as HISTORY_DB_PATH
+from history import (
+    get_card_trend, init_db as history_init_db, DB_PATH as HISTORY_DB_PATH,
+    export_history_csv, export_history_json,
+)
 
 PORT_FILE = DATA_DIR / "server_port.txt"
 MUTEX_NAME = "Local\\DualSIMDashboard_HTTPServer_Mutex"
@@ -101,6 +104,23 @@ HTML = r"""<!DOCTYPE html>
     border: 1px dashed rgba(233, 185, 73, .25); border-radius: 10px;
   }
   .empty-all { padding: 50px 20px; text-align: center; color: #b5a782; font-size: 14px; }
+  .onboard {
+    max-width: 760px; margin: 26px auto 10px; padding: 26px 24px 22px; text-align: center;
+    background: linear-gradient(160deg, rgba(36,30,20,.88), rgba(18,17,15,.96));
+    border: 1px solid rgba(233,185,73,.28); border-radius: 16px; box-shadow: 0 14px 40px rgba(0,0,0,.32);
+  }
+  .onboard h2 { margin: 0 0 8px; font-size: 19px; color: #f5d486; letter-spacing: .5px; }
+  .onboard-sub { font-size: 12.5px; color: #c9b88e; line-height: 1.7; }
+  .onboard-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 20px 0 18px; text-align: left; }
+  .onboard-step { position: relative; padding: 12px 12px 12px 44px; border-radius: 10px; background: rgba(233,185,73,.06); border: 1px solid rgba(233,185,73,.16); min-height: 76px; }
+  .onboard-step .n {
+    position: absolute; left: 12px; top: 12px; width: 22px; height: 22px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;
+    background: linear-gradient(135deg, #d4a537, #f0c868); color: #1a1406;
+  }
+  .onboard-step b { display: block; font-size: 13px; color: #f2d183; margin-bottom: 4px; }
+  .onboard-step div { font-size: 11.5px; color: #bfb08d; line-height: 1.55; }
+  .onboard-foot { margin-top: 10px; font-size: 11px; color: #9b8c6c; }
 
   .card {
     background: linear-gradient(160deg, rgba(36, 30, 20, .92), rgba(20, 19, 17, .96));
@@ -125,6 +145,7 @@ HTML = r"""<!DOCTYPE html>
   .status-pill.muted { background: rgba(180,165,130,.12); color: #c8b891; border-color: rgba(180,165,130,.2); }
   .status-pill.exp { background: rgba(245,158,11,.14); color: #ffd28a; border-color: rgba(245,158,11,.35); }
   .status-pill.running { background: rgba(233,185,73,.16); color: #f4cf6d; border-color: rgba(233,185,73,.42); font-variant-numeric: tabular-nums; }
+  .stale-pill { font-size: 10px; padding: 1.5px 6px; border-radius: 10px; background: rgba(245,158,11,.14); color: #ffd28a; border: 1px solid rgba(245,158,11,.4); white-space: nowrap; }
   .elapsed-text { font-size: 12px; color: #f4cf6d; font-family: Consolas, "Microsoft YaHei UI", monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .sub-label { font-size: 11px; color: #b5a782; margin-top: 4px; display: flex; align-items: center; gap: 5px; }
   .hero { display: flex; align-items: baseline; gap: 6px; margin: 2px 0 4px; }
@@ -203,7 +224,7 @@ HTML = r"""<!DOCTYPE html>
   <div class="top-actions">
     <button id="btnRefreshAll" class="primary" onclick="doAction('refresh', 'all')">一键刷新全部</button>
     <button onclick="openAdd()">＋ 添加卡</button>
-    <button id="btnExportDiag" onclick="exportDiagnostics()" title="把运行日志、失败诊断记录、脱敏后的配置/状态/抓包样本和页面截图打成 zip，出问题发给开发者即可定位">导出诊断包</button>
+    <button id="btnExportDiag" onclick="openDiagExport()" title="导出脱敏诊断包（默认不含页面截图），出问题发给开发者即可定位">导出诊断包</button>
     <button onclick="quitPanel()">退出</button>
   </div>
 </div>
@@ -227,6 +248,7 @@ HTML = r"""<!DOCTYPE html>
   </select>
   <button id="btnAddGroup" class="mini" onclick="addGroup()">＋ 新建分类</button>
   <button id="btnBoard" class="mini" onclick="openBoard()" title="查看各卡近 7 天日均消耗、预计可撑天数与趋势图">用量看板</button>
+  <button id="btnNotify" class="mini" onclick="toggleLowNotify()" title="开启后，面板打开期间通用流量 ≤5GB 或 ≤1GB 时弹出系统提醒（每张卡每档每天最多一次）">🔔 低余量提醒：关</button>
   <div class="toolbar-hint" id="barHint"></div>
 </div>
 
@@ -238,7 +260,7 @@ HTML = r"""<!DOCTYPE html>
 </div>
 <div class="foot">
   <span>主数字 = 国内通用流量剩余（不含定向、不含过期包）</span>
-  <span>出问题请点「导出诊断包」（已脱敏），把 zip 发给开发者即可定位</span>
+  <span>出问题请点「导出诊断包」（已脱敏，默认不含页面截图），把 zip 发给开发者即可定位</span>
   <span>直接关窗口即可，闲置 1 分钟后台自动退出</span>
 </div>
 
@@ -418,9 +440,21 @@ function render() {
   root.innerHTML = "";
   const total = Object.keys(stateCache.cards || {}).length;
   if (!total) {
-    root.innerHTML = '<div class="empty-all">还没有卡片，点右上角「＋ 添加卡」开始。</div>';
+    root.innerHTML = `
+      <div class="onboard">
+        <h2>三步开始使用多卡流量面板</h2>
+        <div class="onboard-sub">所有数据只保存在本机。首次在弹出窗口完成运营商官网登录后，以后点刷新即可静默获取余量，无需再输验证码。</div>
+        <div class="onboard-steps">
+          <div class="onboard-step"><span class="n">1</span><b>添加卡片</b><div>选择运营商，填写备注名和 11 位手机号</div></div>
+          <div class="onboard-step"><span class="n">2</span><b>登录一次</b><div>在弹出窗口完成运营商官网登录，会话保存在本机</div></div>
+          <div class="onboard-step"><span class="n">3</span><b>随时刷新</b><div>一键刷新全部卡片，自动记录历史趋势与可撑天数</div></div>
+        </div>
+        <button class="primary" onclick="openAdd()">＋ 添加第一张卡</button>
+        <div class="onboard-foot">添加后会引导你直接打开登录窗口</div>
+      </div>`;
     document.getElementById("btnRefreshAll").disabled = true;
     tickTimers();
+    updateNotifyBtn();
     return;
   }
   for (const g of buildGroups()) {
@@ -456,6 +490,7 @@ function render() {
   const anyBusy = Object.values(stateCache.busy || {}).some(Boolean);
   document.getElementById("btnRefreshAll").disabled = anyBusy;
   tickTimers();
+  updateNotifyBtn();
 }
 
 function buildCardEl(cid) {
@@ -474,11 +509,15 @@ function buildCardEl(cid) {
     ? `定向流量剩 <b>${fmtGb(c.dir_flow_gb)} GB</b>（共 ${fmtGb(c.dir_total_gb)} GB）` : `定向流量 <b>--</b>`;
   const voiceTxt = (c.voice_min !== undefined && c.voice_min !== null) ? `${c.voice_min} 分钟` : "--";
   const balTxt = (c.balance !== undefined && c.balance !== null) ? `${fmtNum2(c.balance)} 元` : "--";
+  const isStale = !busy && (c.stale === true || (!!c.error && hasFlow));
   const expTag = p.experimental ? `<span class="exp-tag" title="该运营商解析规则尚未用真实账号校准，数字请点「明细」或对照官方网厅核对">实验性</span>` : "";
   let errHtml = "";
   if (c.error && !busy) errHtml = `<div class="err">${esc(c.error)}</div>`;
   else if (c.error && busy && hasFlow) errHtml = `<div class="err" style="color:#c9a25a">${esc(c.error)}</div>`;
   const confirmBtn = (busy === "login") ? `<button class="confirm-login" onclick="confirmLogin('${cid}')" title="已在弹窗中登录完成？点这里立即保存会话">完成登录</button>` : "";
+  const staleNote = isStale
+    ? `⚠ 上次成功更新于 ${esc((c.updated_at || '').slice(5, 16) || '未知')}，当前显示旧数据，可能已过期`
+    : (c.updated_at ? '更新于 ' + esc(c.updated_at.slice(5, 16)) : '尚未抓取到余量数据');
 
   const div = document.createElement("div");
   div.className = "card" + (busy ? " busy" : "");
@@ -488,7 +527,10 @@ function buildCardEl(cid) {
   div.innerHTML = `
     <div class="card-head">
       <div class="title-row"><span class="badge ${esc(p.id)}">${esc(p.short)}</span><span class="label">${esc(c.label || ('卡' + cid))}</span><span class="num">${esc(c.number || '')}</span></div>
-      <span class="status-pill ${busy ? 'running' : pillClass}">${busy === 'login' ? '登录中' : (busy === 'refresh' ? '查询中' : esc(st))}${busy && busySince ? ` <span data-elapsed-since="${busySince}">${fmtElapsed(Date.now() / 1000 - busySince)}</span>` : ''}</span>
+      <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end">
+        ${isStale ? '<span class="stale-pill" title="本次查询失败，当前显示的是上一次成功获取的数据">旧数据</span>' : ''}
+        <span class="status-pill ${busy ? 'running' : pillClass}">${busy === 'login' ? '登录中' : (busy === 'refresh' ? '查询中' : esc(st))}${busy && busySince ? ` <span data-elapsed-since="${busySince}">${fmtElapsed(Date.now() / 1000 - busySince)}</span>` : ''}</span>
+      </div>
     </div>
     <div class="sub-label">国内通用流量剩余 ${expTag}</div>
     <div class="hero"><span class="val">${fmtGb(c.flow_gb)}</span><span class="unit">GB</span></div>
@@ -500,7 +542,7 @@ function buildCardEl(cid) {
     </div>
     <div class="actions">
       <div class="grp">
-        <button class="primary" onclick="doAction('refresh', '${cid}')" ${busy ? 'disabled' : ''}>${busy ? '处理中…' : '刷新'}</button>
+        <button class="primary" onclick="doAction('refresh', '${cid}')" ${busy ? 'disabled' : ''} title="${c.error ? '重新查询这张卡，成功后会覆盖旧数据标记' : '静默查询运营商最新余量'}">${busy ? '处理中…' : (c.error ? '重试查询' : '刷新')}</button>
         <button onclick="doAction('login', '${cid}')" ${busy ? 'disabled' : ''}>登录 / 重登</button>
         ${confirmBtn}
       </div>
@@ -510,7 +552,7 @@ function buildCardEl(cid) {
         <button onclick="openEdit('${cid}')" title="编辑信息 / 移动分类 / 删除卡片">编辑</button>
       </div>
     </div>
-    <div class="stale-note" style="margin-top:5px">${c.updated_at ? '更新于 ' + esc(c.updated_at.slice(5, 16)) : '尚未抓取到余量数据'}</div>
+    <div class="stale-note" style="margin-top:5px${isStale ? ';color:#ffb86b' : ''}">${staleNote}</div>
     ${errHtml}
   `;
   div.addEventListener("dragstart", onCardDragStart);
@@ -641,6 +683,7 @@ async function poll() {
       lastStateJson = s;
       stateCache = st;
       render();
+      maybeNotifyLow();
     }
   } catch (e) {
     if (!dragCid) document.getElementById("connWarn").textContent = "（后台连接中断）";
@@ -696,15 +739,114 @@ async function quitPanel() {
   try { await apiPost("/api/quit", {}); } catch (e) {}
   document.body.innerHTML = "<div style='padding:80px 30px;text-align:center;color:#f4cf6d;font-size:18px'>后台服务已退出，可直接关闭本窗口</div>";
 }
+function updateNotifyBtn() {
+  const btn = document.getElementById("btnNotify");
+  if (!btn) return;
+  const supported = ("Notification" in window);
+  const on = supported && localStorage.getItem("dsd_low_notify_enabled") === "1" && Notification.permission === "granted";
+  btn.textContent = on ? "🔔 低余量提醒：开" : "🔔 低余量提醒：关";
+  btn.classList.toggle("active", on);
+  btn.title = supported ? "开启后，面板打开期间通用流量 ≤5GB 或 ≤1GB 时弹出系统提醒（每张卡每档每天最多一次）" : "当前环境不支持系统通知";
+}
+async function toggleLowNotify() {
+  if (!("Notification" in window)) {
+    setNotice("当前浏览器环境不支持系统通知，暂时无法开启低余量提醒。");
+    return;
+  }
+  let saved = "0";
+  try { saved = localStorage.getItem("dsd_low_notify_enabled") || "0"; } catch (e) {}
+  if (saved === "1" && Notification.permission === "granted") {
+    try { localStorage.setItem("dsd_low_notify_enabled", "0"); } catch (e) {}
+    updateNotifyBtn();
+    setNotice("已关闭低余量提醒。");
+    return;
+  }
+  let perm = Notification.permission;
+  if (perm !== "granted") {
+    try { perm = await Notification.requestPermission(); } catch (e) { perm = "denied"; }
+  }
+  if (perm !== "granted") {
+    setNotice("未授予系统通知权限，低余量提醒未开启。可在 Edge 的网站权限里允许通知后重试。");
+    updateNotifyBtn();
+    return;
+  }
+  try { localStorage.setItem("dsd_low_notify_enabled", "1"); } catch (e) {}
+  updateNotifyBtn();
+  setNotice("已开启低余量提醒：面板打开期间，通用流量 ≤5GB 提醒一次，≤1GB 紧急提醒（每张卡每档每天最多一次）。");
+  maybeNotifyLow();
+}
+function maybeNotifyLow() {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  let enabled = "0";
+  try { enabled = localStorage.getItem("dsd_low_notify_enabled") || "0"; } catch (e) {}
+  if (enabled !== "1") return;
+  const now = new Date();
+  const day = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
+  let sent = {};
+  try { sent = JSON.parse(localStorage.getItem("dsd_low_notified") || "{}") || {}; } catch (e) { sent = {}; }
+  let changed = false;
+  for (const c of Object.values(stateCache.cards || {})) {
+    const flow = c.flow_gb;
+    if (flow === null || flow === undefined || isNaN(Number(flow))) continue;
+    const f = Number(flow);
+    let level = "", body = "";
+    if (f <= 1) { level = "danger"; body = `通用流量只剩 ${f.toFixed(2)} GB，已接近用完！`; }
+    else if (f <= 5) { level = "warn"; body = `通用流量还剩 ${f.toFixed(2)} GB，注意节省使用。`; }
+    if (!level) continue;
+    const key = day + "|" + c.id + "|" + level;
+    if (sent[key]) continue;
+    try {
+      new Notification("多卡流量面板 · " + (c.label || ("卡" + c.id)), {body: body, tag: key});
+      sent[key] = Date.now();
+      changed = true;
+    } catch (e) {}
+  }
+  if (changed) {
+    const cutoff = Date.now() - 8 * 86400e3;
+    for (const k of Object.keys(sent)) { if (Number(sent[k]) < cutoff) delete sent[k]; }
+    try { localStorage.setItem("dsd_low_notified", JSON.stringify(sent)); } catch (e) {}
+  }
+}
+function downloadHistory(fmt) {
+  const a = document.createElement("a");
+  a.href = "/api/history/export?format=" + encodeURIComponent(fmt);
+  a.download = "";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setNotice("已开始下载全部历史样本（" + String(fmt).toUpperCase() + "）。");
+}
+function openDiagExport() {
+  const html = `<div class="form">
+    <div class="form-tip" style="min-height:0">诊断包用于把问题反馈给开发者，包含脱敏运行日志、配置与状态、抓包样本和失败诊断 JSON；<b>不包含</b>登录会话快照与浏览器资料。</div>
+    <label style="flex-direction:row;align-items:flex-start;gap:8px;cursor:pointer">
+      <input type="checkbox" id="diagIncludeShots" style="width:auto;margin-top:3px">
+      <span>同时包含失败页面截图（可选）<br>
+        <span style="font-size:11px;color:#ffd28a;line-height:1.5">⚠ 截图来自运营商官网页面，可能露出手机号、姓名、余额等账户信息。默认不打包，确认需要排查页面问题再勾选。</span>
+      </span>
+    </label>
+    <div class="form-actions">
+      <button class="primary" id="btnDiagGo" onclick="exportDiagnostics()">生成并下载诊断包</button>
+      <button onclick="closeModal()">取消</button>
+    </div>
+  </div>`;
+  openModal("导出诊断包", html);
+}
 async function exportDiagnostics() {
-  setNotice("正在打包诊断日志（已脱敏）…");
+  const chk = document.getElementById("diagIncludeShots");
+  const includeShots = !!(chk && chk.checked);
+  const btn = document.getElementById("btnDiagGo");
+  if (btn) { btn.disabled = true; btn.textContent = "正在打包…"; }
+  setNotice(includeShots ? "正在打包诊断包（包含页面截图）…" : "正在打包诊断包（已自动排除页面截图）…");
   try {
-    const res = await apiPost("/api/export_diagnostics", {});
+    const res = await apiPost("/api/export_diagnostics", {include_screenshots: includeShots});
     if (!res || !res.ok) {
       setNotice((res && res.msg) || "导出诊断包失败");
+      if (btn) { btn.disabled = false; btn.textContent = "生成并下载诊断包"; }
       return;
     }
-    setNotice("诊断包已生成：" + res.path + "（已自动开始下载；也可到该目录取 zip 发给开发者）");
+    closeModal();
+    setNotice("诊断包已生成：" + res.path + (includeShots ? "（含页面截图）" : "（已排除页面截图）") + "（已自动开始下载）");
     try {
       const a = document.createElement("a");
       a.href = "/api/diagnostics/download?name=" + encodeURIComponent(res.name);
@@ -715,6 +857,7 @@ async function exportDiagnostics() {
     } catch (e) {}
   } catch (e) {
     setNotice("导出诊断包失败：" + e);
+    if (btn) { btn.disabled = false; btn.textContent = "生成并下载诊断包"; }
   }
 }
 
@@ -844,6 +987,8 @@ async function openBoard(days) {
   }
   let html = `<div class="trend-tabs">` +
     [7, 30, 90].map(n => `<button class="mini ${n === days ? 'active' : ''}" onclick="openBoard(${n})">近 ${n} 天</button>`).join("") +
+    `<button class="mini" onclick="downloadHistory('csv')" title="导出全部历史样本为 CSV（可用 Excel 打开）">导出 CSV</button>` +
+    `<button class="mini" onclick="downloadHistory('json')" title="导出全部历史样本为 JSON 备份">导出 JSON</button>` +
     `<span style="margin-left:auto;font-size:11px;color:#9b8c6c">生成于 ${esc(d.generated_at || '')}</span></div>`;
   const rows = d.cards || [];
   if (!rows.length) {
@@ -954,11 +1099,31 @@ async function submitAdd() {
   try {
     const res = await apiPost("/api/card/add", {label: label, number: number, carrier: carrier, group: group});
     if (!res.ok) { tipEl.className = "form-tip err-tip"; tipEl.textContent = res.msg || "添加失败"; return; }
+    const cid = res.cid || "";
     closeModal();
     lastStateJson = "";
-    setNotice("已添加卡片，请点卡片上的「登录 / 重登」完成首次绑定。");
     poll();
+    if (cid) {
+      const p = providerOf(carrier);
+      const showLabel = label || ("卡" + cid);
+      openModal("卡片已添加 · 下一步登录", `
+        <div class="form">
+          <div class="form-tip" style="min-height:0">卡片「${esc(showLabel)}」已创建。现在只需完成一次运营商官网登录，登录态会保存在本机，以后刷新自动复用、不用再验证码。</div>
+          <div class="form-tip" style="min-height:0;color:#ffd28a">${esc(p.login_tip || "在弹出的 Edge 窗口按官网提示登录，登录后停留在余量页面片刻，面板会自动抓取并保存会话。")}${p.experimental ? "（该运营商为实验性适配，绑定后数字请以官方网厅为准）" : ""}</div>
+          <div class="form-actions">
+            <button class="primary" onclick="startFirstLogin('${cid}')">立即登录绑定</button>
+            <button onclick="closeModal();poll()">稍后再登录</button>
+          </div>
+        </div>`);
+      setNotice("卡片已添加，下一步：在弹出的窗口完成运营商官网登录。");
+    } else {
+      setNotice("已添加卡片，请点卡片上的「登录 / 重登」完成首次绑定。");
+    }
   } catch (e) { tipEl.className = "form-tip err-tip"; tipEl.textContent = "请求失败，请重试。"; }
+}
+function startFirstLogin(cid) {
+  closeModal();
+  doAction("login", cid);
 }
 
 function openEdit(cid) {
@@ -1166,6 +1331,8 @@ class AppServer:
                     "updated_at": sc.get("updated_at"),
                     "status": sc.get("status", "未绑定"),
                     "error": sc.get("error"),
+                    "stale": bool(sc.get("stale")) if sc.get("stale") is not None else bool(sc.get("error") and sc.get("flow_gb") is not None),
+                    "last_error_at": sc.get("last_error_at"),
                 }
             ui = cfg.get("ui", {}) or {}
             return {
@@ -1465,12 +1632,12 @@ class AppServer:
 
     # ---------- 诊断与日志 ----------
 
-    def export_diagnostics(self):
-        """一键打包诊断包（日志/脱敏配置状态/抓包样本/失败诊断记录/截图），直接发给开发者定位问题"""
+    def export_diagnostics(self, include_screenshots: bool = False):
+        """一键打包诊断包（日志/脱敏配置状态/抓包样本/失败诊断记录，截图需显式勾选）"""
         try:
-            p = export_bundle(BASE_DIR, DATA_DIR)
-            log(f"已导出诊断包：{p}")
-            return {"ok": True, "path": str(p), "name": p.name}
+            p = export_bundle(BASE_DIR, DATA_DIR, include_screenshots=include_screenshots)
+            log(f"已导出诊断包（含截图={include_screenshots}）：{p}")
+            return {"ok": True, "path": str(p), "name": p.name, "include_screenshots": bool(include_screenshots)}
         except Exception as e:
             log(f"导出诊断包失败: {e}")
             return {"ok": False, "msg": f"导出诊断包失败：{str(e)[:100]}"}
@@ -1571,6 +1738,33 @@ def make_handler(app: AppServer):
                 except Exception as e:
                     log(f"趋势接口异常: {e}")
                     self._send_json({"ok": False, "msg": f"读取趋势失败：{str(e)[:80]}"}, status=500)
+            elif parsed.path == "/api/history/export":
+                try:
+                    qs = parse_qs(parsed.query or "")
+                    fmt = ((qs.get("format") or ["csv"])[0] or "csv").strip().lower()
+                    ts = time.strftime("%Y%m%d_%H%M%S")
+                    if fmt == "json":
+                        payload = export_history_json()
+                        data = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+                        ctype = "application/json; charset=utf-8"
+                        name = f"DualSIMDashboard_history_{ts}.json"
+                    else:
+                        data = export_history_csv().encode("utf-8")
+                        ctype = "text/csv; charset=utf-8"
+                        name = f"DualSIMDashboard_history_{ts}.csv"
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Disposition",
+                                     "attachment; filename=\"history_" + ts + ("." + ("json" if fmt == "json" else "csv")) +
+                                     "\"; filename*=UTF-8''" + quote(name))
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(data)
+                    log(f"已导出历史数据（{fmt}，{len(data)} bytes）")
+                except Exception as e:
+                    log(f"导出历史数据异常: {e}")
+                    self._send_json({"ok": False, "msg": f"导出历史数据失败：{str(e)[:80]}"}, status=500)
             elif parsed.path == "/api/diagnostics/download":
                 try:
                     qs = parse_qs(parsed.query or "")
@@ -1641,7 +1835,7 @@ def make_handler(app: AppServer):
                 elif parsed.path == "/api/groups":
                     self._send_json(app.manage_group(body))
                 elif parsed.path == "/api/export_diagnostics":
-                    self._send_json(app.export_diagnostics())
+                    self._send_json(app.export_diagnostics(bool(body.get("include_screenshots"))))
                 elif parsed.path == "/api/quit":
                     self._send_json(app.trigger("quit", ""))
                 else:

@@ -574,6 +574,8 @@ class BrowserEngine:
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "status": extra_status,
             "error": None,
+            "stale": False,
+            "last_error_at": None,
             "carrier": provider.id,
             "verified": not provider.experimental,
         }
@@ -584,6 +586,26 @@ class BrowserEngine:
         except Exception as e:
             log(f"卡 {cid} 写入历史记录失败: {e}")
         return st[cid]
+
+    def _mark_refresh_error(self, cid: str, reason: str, wrong_msg: bool = False):
+        """记录单卡失败状态：保留上次成功数据，并标记为旧数据（stale），不覆盖已有余量"""
+        card = (load_config()["cards"].get(cid, {}) or {})
+        provider = get_provider(card.get("carrier"))
+        st = load_state()
+        cur = st.setdefault(cid, {})
+        cur["error"] = reason
+        cur["carrier"] = provider.id
+        cur["last_error_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        cur["stale"] = cur.get("flow_gb") is not None
+        if wrong_msg or "登录" in reason or "会话" in reason or "尾号" in reason:
+            cur["status"] = "需重新登录"
+        elif provider.experimental:
+            cur["status"] = "待校准"
+        elif cur.get("flow_gb") is not None:
+            cur["status"] = "查询失败"
+        else:
+            cur["status"] = cur.get("status") or "异常"
+        save_state(st)
 
     # ---------- 登录 ----------
 
@@ -782,17 +804,7 @@ class BrowserEngine:
             self._save_sample(cid, bag)
             await self._write_diag(cid, "refresh", "wrong_number" if wrong_msg else "fail",
                                    provider, card, page, bag, trace, reason)
-            st = load_state()
-            st.setdefault(cid, {})
-            st[cid]["error"] = reason
-            st[cid]["carrier"] = provider.id
-            if wrong_msg or "登录" in reason or "会话" in reason or "尾号" in reason:
-                st[cid]["status"] = "需重新登录"
-            elif provider.experimental:
-                st[cid]["status"] = "待校准"
-            else:
-                st[cid]["status"] = st[cid].get("status") or "异常"
-            save_state(st)
+            self._mark_refresh_error(cid, reason, wrong_msg=bool(wrong_msg))
             log(f"卡 {cid} 后台刷新未成功: {reason}")
             return False, reason
         except asyncio.CancelledError:
@@ -829,12 +841,10 @@ class BrowserEngine:
                 ok, reason = await asyncio.wait_for(self._do_refresh_inner(cid), timeout=75)
             except asyncio.TimeoutError:
                 ok, reason = False, "查询超过 75 秒未完成（已自动终止本次查询）"
-                st = load_state()
-                st.setdefault(cid, {})
-                st[cid]["error"] = reason
-                save_state(st)
+                self._mark_refresh_error(cid, reason)
             except Exception as e:
                 ok, reason = False, f"刷新异常：{str(e)[:60]}"
+                self._mark_refresh_error(cid, reason)
             if ok:
                 self._set_message(cid, "刷新完成，数据为运营商最新查询结果。")
             else:
@@ -854,7 +864,10 @@ class BrowserEngine:
         self.batch = {"started_at": time.time(), "total": len(ids), "done": 0, "kind": "all"}
         try:
             for cid in ids:
-                await self.refresh(cid)
+                try:
+                    await self.refresh(cid)
+                except Exception as e:
+                    log(f"卡 {cid} 批量刷新异常（已跳过，继续下一张）: {e}")
                 self.batch["done"] = int(self.batch.get("done", 0)) + 1
             self._set_message("all", f"全部 {len(ids)} 张卡后台查询已完成一轮，详见各卡片更新时间与状态。")
         finally:

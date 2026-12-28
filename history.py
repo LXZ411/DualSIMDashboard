@@ -10,6 +10,9 @@
 - 样本不足保护：少于 2 条有效样本、跨度不足 6 小时、或窗口内没有观察到下降时，
   不给出日均/可撑天数（返回 None），界面显示「— / 数据不足」，避免误导
 """
+import csv
+import io
+import json
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -227,3 +230,45 @@ def get_card_trend(cid, days=7, current_flow=None, now=None, db_path=None):
     out = {"ok": True, "cid": str(cid), "days": days, "points": points}
     out.update(stats)
     return out
+
+
+HISTORY_COLUMNS = [
+    "ts", "cid", "label", "carrier", "flow_gb", "used_gb", "total_gb",
+    "dir_flow_gb", "voice_min", "balance",
+]
+
+
+def fetch_all_samples(db_path=None):
+    """读取全部历史样本（按时间升序），用于导出 CSV / JSON 备份"""
+    init_db(db_path)
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT ts, cid, label, carrier, flow_gb, used_gb, total_gb, dir_flow_gb, voice_min, balance "
+            "FROM history ORDER BY ts_epoch ASC, id ASC"
+        ).fetchall()
+    finally:
+        conn.close()
+    return [dict(zip(HISTORY_COLUMNS, r)) for r in rows]
+
+
+def export_history_csv(db_path=None) -> str:
+    """把全部历史样本导出为 CSV 文本（带 UTF-8 BOM，可直接用 Excel 打开）"""
+    buf = io.StringIO(newline="")
+    writer = csv.DictWriter(buf, fieldnames=HISTORY_COLUMNS)
+    writer.writeheader()
+    for row in fetch_all_samples(db_path):
+        writer.writerow(row)
+    return "\ufeff" + buf.getvalue()
+
+
+def export_history_json(db_path=None) -> dict:
+    """把全部历史样本导出为 JSON 结构（便于备份或二次分析）"""
+    data = fetch_all_samples(db_path)
+    return {
+        "app": "DualSIMDashboard",
+        "exported_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "columns": HISTORY_COLUMNS,
+        "count": len(data),
+        "samples": data,
+    }
