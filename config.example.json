@@ -1,0 +1,32 @@
+{
+  "version": 2,
+  "cards": {
+    "1": {
+      "label": "卡1（改成备注名，如常用卡）",
+      "number": "18900000000",
+      "carrier": "telecom_gd",
+      "group": "",
+      "order": 10,
+      "query_url": "https://gd.189.cn/TS/cx/llcx.htm",
+      "profile_dir": "data/profile_card1"
+    },
+    "2": {
+      "label": "卡2（改成备注名，如热点卡）",
+      "number": "19900000000",
+      "carrier": "telecom_gd",
+      "group": "",
+      "order": 20,
+      "query_url": "https://gd.189.cn/TS/cx/llcx.htm",
+      "profile_dir": "data/profile_card2"
+    }
+  },
+  "ui": {
+    "group_mode": "custom",
+    "sort_mode": "manual",
+    "groups": []
+  },
+  "window": {
+    "width": 1000,
+    "height": 680
+  }
+}

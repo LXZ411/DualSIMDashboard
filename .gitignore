@@ -1,0 +1,31 @@
+# =====================================================
+# 隐私与安全红线：以下文件包含手机号、登录 Cookie、会话令牌，绝不外传！
+# =====================================================
+/data/
+session_snapshot*.json
+state.json
+sample_json*.json
+
+# 内部文档（含个人部署信息、本机路径与测试记录），不随公开仓库发布
+/项目书.md
+/项目交接文档.md
+
+# 本机环境虚拟环境、快捷方式与本机启动脚本
+venv/
+启动双卡流量面板.vbs
+config.local.json
+*.lnk
+
+# Python 缓存与构建产物
+__pycache__/
+*.py[cod]
+*$py.class
+build/
+dist/
+*.egg-info/
+
+# 系统与编辑器临时文件
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/

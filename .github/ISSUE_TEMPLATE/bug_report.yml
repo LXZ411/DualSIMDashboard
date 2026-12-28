@@ -1,0 +1,64 @@
+name: 🐞 Bug 反馈
+description: 面板出错、刷新失败、数据异常或界面问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > ⚠️ **隐私提醒**：请勿在 Issue 中粘贴完整手机号、Cookie / Token，或上传未打码的账户页面截图。
+        > 推荐直接点击面板顶栏「**导出诊断包**」，把生成的脱敏 zip 拖拽到下方「诊断包」区域上传。
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述
+      description: 简单说明发生了什么，以及你期望的结果。
+      placeholder: 例如：点击刷新后卡片提示「登录态未生效」，但重新登录后仍然无法刷新……
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 一步步描述如何复现该问题。
+      placeholder: |
+        1. 添加一张 xx 运营商的卡
+        2. 点击「登录 / 重登」完成登录
+        3. 点击「刷新」
+        4. 看到 ……
+    validations:
+      required: true
+
+  - type: input
+    id: carrier
+    attributes:
+      label: 涉及的运营商 / 卡类型
+      placeholder: 例如：中国电信（广东） / 中国移动（实验性） / 其他
+
+  - type: input
+    id: version
+    attributes:
+      label: 面板版本
+      description: 在「导出诊断包」的 summary 中，或 `data/diagnostics/` 里可以看到版本号。
+      placeholder: 例如：v2.4.0
+
+  - type: input
+    id: env
+    attributes:
+      label: 系统与浏览器环境
+      placeholder: 例如：Windows 11 24H2 / Edge 142 / Python 3.12
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断包
+      description: 将 `data/诊断包/诊断包_*.zip` 直接拖到这里上传（已脱敏，不含登录快照与浏览器资料）。
+      placeholder: 把导出诊断包 zip 拖到此处上传
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息 / 截图
+      description: 可附上已打码的界面截图或其他你认为有用的信息。
