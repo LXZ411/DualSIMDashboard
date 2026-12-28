@@ -13,7 +13,7 @@
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0b0b0a?logo=windows11&logoColor=white">
   <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white">
   <img alt="Playwright" src="https://img.shields.io/badge/Playwright-1.66.1-2EAD33?logo=playwright&logoColor=white">
-  <a href="CHANGELOG.md"><img alt="Version" src="https://img.shields.io/badge/version-v2.4.0-e9b949"></a>
+  <a href="CHANGELOG.md"><img alt="Version" src="https://img.shields.io/badge/version-v2.5.0-e9b949"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-MIT-22c55e"></a>
   <img alt="Privacy" src="https://img.shields.io/badge/Data%20Stays-Local-0ea5e9">
 </p>
@@ -61,6 +61,7 @@
 | 🔐 **一次登录，会话复用** | 首次在弹出窗口完成运营商官方登录（短信验证码 / 官方 App 扫码），登录态保存在本机独立浏览器目录中，之后刷新自动带出余量；失效时提示「登录 / 重登」 |
 | 📈 **SQLite 历史与用量趋势** | 每次成功刷新自动写入 `data/history.db`（2 分钟去重、保留 180 天）；按卡查看近 7 / 30 / 90 天日均消耗、**预计可撑天数**、**预计用完日期**与折线图 |
 | 📊 **用量看板** | 全卡可撑天数排行，余量等级一目了然：`充足` / `⚠ 余量偏低` / `⚠ 即将用完` / `数据不足` |
+| ⏱ **刷新读秒与进度** | 单卡刷新、登录等待和「一键刷新全部」实时显示已用时（`00:12`），批量刷新附带「第 2/4 张」进度，卡片状态胶囊同步读秒，避免长耗时被误认为卡死 |
 | 🩺 **脱敏日志与一键诊断包** | 日志自动脱敏（11 位手机号中间四位打码、Cookie / Token 等替换为 `***`）；刷新失败自动记录脱敏诊断 JSON 与页面截图；顶栏「导出诊断包」生成可安全分享的 zip（**不含登录快照与浏览器资料**） |
 | 🪟 **轻量独立窗口** | 自动以 Microsoft Edge 应用模式打开，无地址栏；关闭窗口闲置 75 秒后后台自动退出，不留常驻进程 |
 | 🏠 **纯本地运行** | 仅监听 `127.0.0.1` 回环地址；除查询时访问运营商官网外，不向任何第三方服务器上报数据 |

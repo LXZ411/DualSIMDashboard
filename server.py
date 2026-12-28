@@ -61,6 +61,7 @@ HTML = r"""<!DOCTYPE html>
   button.primary { background: linear-gradient(135deg, #d4a537, #f0c868); color: #1a1406; border-color: #f0c868; font-weight: 700; }
   button.primary:hover { filter: brightness(1.06); }
   button:disabled { opacity: .45; cursor: not-allowed; }
+  #btnRefreshAll.running:disabled { opacity: .9; cursor: progress; }
   button.mini { padding: 3px 8px; font-size: 11px; border-radius: 5px; }
   button.danger { border-color: rgba(235, 110, 90, .45); color: #f29b88; background: rgba(235, 110, 90, .08); }
   button.danger:hover { background: rgba(235, 110, 90, .2); border-color: #f29b88; color: #ffd9d0; }
@@ -123,6 +124,8 @@ HTML = r"""<!DOCTYPE html>
   .status-pill.warn { background: rgba(235,110,90,.15); color: #f29b88; border-color: rgba(235,110,90,.3); }
   .status-pill.muted { background: rgba(180,165,130,.12); color: #c8b891; border-color: rgba(180,165,130,.2); }
   .status-pill.exp { background: rgba(245,158,11,.14); color: #ffd28a; border-color: rgba(245,158,11,.35); }
+  .status-pill.running { background: rgba(233,185,73,.16); color: #f4cf6d; border-color: rgba(233,185,73,.42); font-variant-numeric: tabular-nums; }
+  .elapsed-text { font-size: 12px; color: #f4cf6d; font-family: Consolas, "Microsoft YaHei UI", monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .sub-label { font-size: 11px; color: #b5a782; margin-top: 4px; display: flex; align-items: center; gap: 5px; }
   .hero { display: flex; align-items: baseline; gap: 6px; margin: 2px 0 4px; }
   .hero .val { font-size: 42px; font-weight: 800; color: #f7d67d; font-family: "Segoe UI", Consolas, sans-serif; letter-spacing: -1px; line-height: 1.12; text-shadow: 0 0 22px rgba(247,214,125,.2); }
@@ -230,7 +233,8 @@ HTML = r"""<!DOCTYPE html>
 <div id="groupsRoot"></div>
 
 <div class="bottom">
-  <div id="msgText" style="flex:1">正在加载状态…</div>
+  <div id="msgText" style="flex:1"><span id="msgNotice">正在加载状态…</span></div>
+  <div id="elapsedText" class="elapsed-text" style="display:none"></div>
 </div>
 <div class="foot">
   <span>主数字 = 国内通用流量剩余（不含定向、不含过期包）</span>
@@ -246,13 +250,87 @@ HTML = r"""<!DOCTYPE html>
 </div>
 
 <script>
-let stateCache = { cards: {}, busy: {}, notice: "", ui: {group_mode: "custom", sort_mode: "manual", groups: []}, providers: [] };
+let stateCache = { cards: {}, busy: {}, busy_since: {}, batch: null, notice: "", ui: {group_mode: "custom", sort_mode: "manual", groups: []}, providers: [] };
 let lastStateJson = "";
 let inFlight = false;
 let dragCid = null;
 let dragFromGroup = null;
 let dragSnapshot = "";
 let modalCtx = {};
+
+function setNotice(text) {
+  const el = document.getElementById("msgNotice");
+  if (el) el.textContent = text;
+  else {
+    const m = document.getElementById("msgText");
+    if (m) m.textContent = text;
+  }
+}
+function fmtElapsed(sec) {
+  sec = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  const p = (n) => String(n).padStart(2, "0");
+  return h > 0 ? `${p(h)}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
+}
+function busySinceSec(cid) {
+  const v = (stateCache.busy_since || {})[cid];
+  return Number(v) || 0;
+}
+function tickTimers() {
+  const now = Date.now() / 1000;
+  const busy = stateCache.busy || {};
+  const busyCids = Object.keys(busy).filter(cid => busy[cid]);
+  const batch = stateCache.batch;
+  const btn = document.getElementById("btnRefreshAll");
+  const elapsedEl = document.getElementById("elapsedText");
+  const refreshing = busyCids.some(cid => busy[cid] === "refresh");
+  const batchActive = !!(batch && Number(batch.total || 0) > 0);
+
+  if (btn) {
+    if (batchActive) {
+      const done = Number(batch.done || 0), total = Number(batch.total || 0);
+      const cur = Math.min(total || (done + 1), done + 1);
+      btn.classList.add("running");
+      btn.disabled = true;
+      btn.textContent = `刷新中 ${cur}/${total} · ${fmtElapsed(now - Number(batch.started_at || now))}`;
+    } else if (refreshing) {
+      const times = busyCids.filter(cid => busy[cid] === "refresh").map(cid => busySinceSec(cid) || now);
+      btn.classList.add("running");
+      btn.disabled = true;
+      btn.textContent = `刷新中 · ${fmtElapsed(now - Math.min(...times))}`;
+    } else {
+      btn.classList.remove("running");
+      btn.disabled = busyCids.length > 0 || Object.keys(stateCache.cards || {}).length === 0;
+      btn.textContent = "一键刷新全部";
+    }
+  }
+
+  if (elapsedEl) {
+    if (batchActive) {
+      const done = Number(batch.done || 0), total = Number(batch.total || 0);
+      const cur = Math.min(total || (done + 1), done + 1);
+      elapsedEl.textContent = `第 ${cur}/${total} 张 · 已用时 ${fmtElapsed(now - Number(batch.started_at || now))}`;
+      elapsedEl.style.display = "";
+    } else if (refreshing) {
+      const times = busyCids.filter(cid => busy[cid] === "refresh").map(cid => busySinceSec(cid) || now);
+      elapsedEl.textContent = `查询中 · 已用时 ${fmtElapsed(now - Math.min(...times))}`;
+      elapsedEl.style.display = "";
+    } else if (busyCids.some(cid => busy[cid] === "login")) {
+      const times = busyCids.filter(cid => busy[cid] === "login").map(cid => busySinceSec(cid) || now);
+      elapsedEl.textContent = `登录中 · 已用时 ${fmtElapsed(now - Math.min(...times))}`;
+      elapsedEl.style.display = "";
+    } else {
+      elapsedEl.textContent = "";
+      elapsedEl.style.display = "none";
+    }
+  }
+
+  document.querySelectorAll("[data-elapsed-since]").forEach(el => {
+    const since = Number(el.dataset.elapsedSince);
+    if (!isNaN(since) && since > 0) el.textContent = fmtElapsed(now - since);
+  });
+}
+setInterval(tickTimers, 250);
 
 function esc(s) {
   return String(s === null || s === undefined ? "" : s)
@@ -334,7 +412,7 @@ function render() {
   document.getElementById("btnAddGroup").style.display = (ui.group_mode === "custom" || !ui.group_mode) ? "" : "none";
   const mode = ui.group_mode || "custom";
   document.getElementById("barHint").textContent = (mode === "carrier") ? "同运营商内可拖动排序" : "拖动卡片可调整顺序/分类";
-  document.getElementById("msgText").textContent = stateCache.notice || "就绪";
+  setNotice(stateCache.notice || "就绪");
 
   const root = document.getElementById("groupsRoot");
   root.innerHTML = "";
@@ -342,6 +420,7 @@ function render() {
   if (!total) {
     root.innerHTML = '<div class="empty-all">还没有卡片，点右上角「＋ 添加卡」开始。</div>';
     document.getElementById("btnRefreshAll").disabled = true;
+    tickTimers();
     return;
   }
   for (const g of buildGroups()) {
@@ -376,11 +455,13 @@ function render() {
   }
   const anyBusy = Object.values(stateCache.busy || {}).some(Boolean);
   document.getElementById("btnRefreshAll").disabled = anyBusy;
+  tickTimers();
 }
 
 function buildCardEl(cid) {
   const c = cardOf(cid);
   const busy = (stateCache.busy || {})[cid];
+  const busySince = busy ? busySinceSec(cid) : 0;
   const p = providerOf(c.carrier);
   const hasFlow = c.flow_gb !== null && c.flow_gb !== undefined;
   const st = c.status || "未绑定";
@@ -407,7 +488,7 @@ function buildCardEl(cid) {
   div.innerHTML = `
     <div class="card-head">
       <div class="title-row"><span class="badge ${esc(p.id)}">${esc(p.short)}</span><span class="label">${esc(c.label || ('卡' + cid))}</span><span class="num">${esc(c.number || '')}</span></div>
-      <span class="status-pill ${pillClass}">${busy === 'login' ? '登录中' : (busy === 'refresh' ? '查询中' : esc(st))}</span>
+      <span class="status-pill ${busy ? 'running' : pillClass}">${busy === 'login' ? '登录中' : (busy === 'refresh' ? '查询中' : esc(st))}${busy && busySince ? ` <span data-elapsed-since="${busySince}">${fmtElapsed(Date.now() / 1000 - busySince)}</span>` : ''}</span>
     </div>
     <div class="sub-label">国内通用流量剩余 ${expTag}</div>
     <div class="hero"><span class="val">${fmtGb(c.flow_gb)}</span><span class="unit">GB</span></div>
@@ -573,10 +654,22 @@ poll();
 
 /* ---------------- 动作 ---------------- */
 async function doAction(type, cid) {
-  document.getElementById("msgText").textContent = type === "login" ? "正在打开登录窗口…" : "已提交后台查询请求…";
+  setNotice(type === "login" ? "正在打开登录窗口…" : "已提交后台查询请求…");
   try {
     const res = await apiPost("/api/" + type, {cid: cid});
-    if (res && res.ok === false && res.msg) document.getElementById("msgText").textContent = res.msg;
+    if (res && res.ok === false && res.msg) setNotice(res.msg);
+    if (res && res.ok !== false && type === "refresh") {
+      const now = Date.now() / 1000;
+      if (cid === "all") {
+        stateCache.batch = stateCache.batch || {started_at: now, total: Object.keys(stateCache.cards || {}).length || 1, done: 0, kind: "all"};
+      } else {
+        stateCache.busy = stateCache.busy || {};
+        stateCache.busy_since = stateCache.busy_since || {};
+        stateCache.busy[cid] = "refresh";
+        stateCache.busy_since[cid] = now;
+      }
+      tickTimers();
+    }
   } catch (e) {}
   poll();
 }
@@ -604,15 +697,14 @@ async function quitPanel() {
   document.body.innerHTML = "<div style='padding:80px 30px;text-align:center;color:#f4cf6d;font-size:18px'>后台服务已退出，可直接关闭本窗口</div>";
 }
 async function exportDiagnostics() {
-  const msg = document.getElementById("msgText");
-  msg.textContent = "正在打包诊断日志（已脱敏）…";
+  setNotice("正在打包诊断日志（已脱敏）…");
   try {
     const res = await apiPost("/api/export_diagnostics", {});
     if (!res || !res.ok) {
-      msg.textContent = (res && res.msg) || "导出诊断包失败";
+      setNotice((res && res.msg) || "导出诊断包失败");
       return;
     }
-    msg.textContent = "诊断包已生成：" + res.path + "（已自动开始下载；也可到该目录取 zip 发给开发者）";
+    setNotice("诊断包已生成：" + res.path + "（已自动开始下载；也可到该目录取 zip 发给开发者）");
     try {
       const a = document.createElement("a");
       a.href = "/api/diagnostics/download?name=" + encodeURIComponent(res.name);
@@ -622,7 +714,7 @@ async function exportDiagnostics() {
       a.remove();
     } catch (e) {}
   } catch (e) {
-    msg.textContent = "导出诊断包失败：" + e;
+    setNotice("导出诊断包失败：" + e);
   }
 }
 
@@ -864,7 +956,7 @@ async function submitAdd() {
     if (!res.ok) { tipEl.className = "form-tip err-tip"; tipEl.textContent = res.msg || "添加失败"; return; }
     closeModal();
     lastStateJson = "";
-    document.getElementById("msgText").textContent = "已添加卡片，请点卡片上的「登录 / 重登」完成首次绑定。";
+    setNotice("已添加卡片，请点卡片上的「登录 / 重登」完成首次绑定。");
     poll();
   } catch (e) { tipEl.className = "form-tip err-tip"; tipEl.textContent = "请求失败，请重试。"; }
 }
@@ -902,7 +994,7 @@ async function submitEdit(cid) {
     if (!res.ok) { tipEl.className = "form-tip err-tip"; tipEl.textContent = res.msg || "保存失败"; return; }
     closeModal();
     lastStateJson = "";
-    if (res.msg) document.getElementById("msgText").textContent = res.msg;
+    if (res.msg) setNotice(res.msg);
     poll();
   } catch (e) { tipEl.className = "form-tip err-tip"; tipEl.textContent = "请求失败，请重试。"; }
 }
@@ -919,7 +1011,7 @@ async function askDeleteCard(cid) {
     if (!res.ok) { document.getElementById("e_tip").textContent = res.msg || "删除失败"; btn.disabled = false; return; }
     closeModal();
     lastStateJson = "";
-    document.getElementById("msgText").textContent = "卡片已删除，本地会话快照与浏览器配置已清理。";
+    setNotice("卡片已删除，本地会话快照与浏览器配置已清理。");
     poll();
   } catch (e) { btn.disabled = false; }
 }
@@ -1079,6 +1171,8 @@ class AppServer:
             return {
                 "cards": cards_out,
                 "busy": {cid: self.engine.busy.get(cid) for cid in cards_out},
+                "busy_since": {cid: self.engine.busy_since.get(cid) for cid in cards_out if self.engine.busy.get(cid)},
+                "batch": dict(self.engine.batch) if self.engine.batch else None,
                 "notice": self.engine.last_notice,
                 "ui": {
                     "group_mode": ui.get("group_mode", "custom"),

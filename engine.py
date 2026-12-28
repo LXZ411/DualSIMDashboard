@@ -192,6 +192,8 @@ class BrowserEngine:
         self._locks = {}
         self._locks_guard = threading.Lock()
         self.busy = {}
+        self.busy_since = {}
+        self.batch = None
         self.message = {}
         self.last_notice = ""
         self._confirm_events = {}
@@ -600,10 +602,12 @@ class BrowserEngine:
             return
         async with lock:
             self.busy[cid] = "login"
+            self.busy_since[cid] = time.time()
             cfg = load_config()
             card = cfg["cards"].get(cid)
             if not card:
                 self.busy[cid] = None
+                self.busy_since.pop(cid, None)
                 return
             provider = get_provider(card.get("carrier"))
             expected_num = card.get("number", "")
@@ -710,6 +714,7 @@ class BrowserEngine:
                 await self._close_ctx(cid, ctx)
             finally:
                 self.busy[cid] = None
+                self.busy_since.pop(cid, None)
                 self._confirm_events.pop(cid, None)
 
     # ---------- 后台静默刷新 ----------
@@ -818,6 +823,7 @@ class BrowserEngine:
             return
         async with lock:
             self.busy[cid] = "refresh"
+            self.busy_since[cid] = time.time()
             self._set_message(cid, "正在后台静默查询（约 15~30 秒，不弹窗）…")
             try:
                 ok, reason = await asyncio.wait_for(self._do_refresh_inner(cid), timeout=75)
@@ -837,13 +843,22 @@ class BrowserEngine:
                 else:
                     self._set_message(cid, f"本次查询未完成（{reason}），可再点一次「刷新」。")
             self.busy[cid] = None
+            self.busy_since.pop(cid, None)
 
     async def refresh_all(self):
         """串行刷新所有已配置的卡，避免同时启动多个重型浏览器争抢资源"""
         ids = list(load_config()["cards"].keys())
-        for cid in ids:
-            await self.refresh(cid)
-        self._set_message("all", f"全部 {len(ids)} 张卡后台查询已完成一轮，详见各卡片更新时间与状态。")
+        if not ids:
+            self._set_message("all", "还没有卡片，无法刷新。")
+            return
+        self.batch = {"started_at": time.time(), "total": len(ids), "done": 0, "kind": "all"}
+        try:
+            for cid in ids:
+                await self.refresh(cid)
+                self.batch["done"] = int(self.batch.get("done", 0)) + 1
+            self._set_message("all", f"全部 {len(ids)} 张卡后台查询已完成一轮，详见各卡片更新时间与状态。")
+        finally:
+            self.batch = None
 
     def shutdown(self):
         try:

@@ -28,7 +28,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 DIAG_DIR = DATA_DIR / "diagnostics"
 BUNDLE_DIR = DATA_DIR / "诊断包"
-APP_VERSION = "2.4.0"
+APP_VERSION = "2.5.0"
 
 PHONE_RE = re.compile(r"(?<!\d)(1[3-9]\d)\d{4}(\d{4})(?!\d)")
 SECRET_TEXT_RE = re.compile(
