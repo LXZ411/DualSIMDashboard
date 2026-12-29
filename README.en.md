@@ -2,7 +2,11 @@
 
 > A local-first Windows dashboard for monitoring remaining mobile data across multiple SIM cards, with a black-gold UI, usage history trends, and privacy-safe diagnostics.
 
-[中文文档](README.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md)
+<p align="center">
+  <a href="docs/screenshots/hero.png"><img src="docs/screenshots/hero.png" alt="DualSIMDashboard - multi-SIM mobile data dashboard for Windows (demo data, Chinese UI)" width="100%"></a>
+</p>
+
+[中文文档](README.md) · [Releases](https://github.com/LXZ411/DualSIMDashboard/releases) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md)
 
 ## Features
 

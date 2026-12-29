@@ -13,10 +13,16 @@
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0b0b0a?logo=windows11&logoColor=white">
   <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white">
   <img alt="Playwright" src="https://img.shields.io/badge/Playwright-1.66.1-2EAD33?logo=playwright&logoColor=white">
-  <a href="CHANGELOG.md"><img alt="Version" src="https://img.shields.io/badge/version-v2.6.0-e9b949"></a>
+  <a href="https://github.com/LXZ411/DualSIMDashboard/releases/latest"><img alt="Version" src="https://img.shields.io/badge/version-v2.6.0-e9b949"></a>
   <a href="https://github.com/LXZ411/DualSIMDashboard/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LXZ411/DualSIMDashboard/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-MIT-22c55e"></a>
   <img alt="Privacy" src="https://img.shields.io/badge/Data%20Stays-Local-0ea5e9">
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/hero.png"><img src="docs/screenshots/hero.png" alt="DualSIMDashboard 多卡流量面板：Windows 上统一查看多张 SIM 卡的流量、通话与话费" width="100%"></a>
+  <br>
+  <sub><strong>主界面一览</strong>：多卡余量、通话话费、用量趋势与可撑天数看板（界面为模拟数据）</sub>
 </p>
 
 <p align="center">
